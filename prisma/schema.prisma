@@ -1,0 +1,315 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Workspace {
+  id           String   @id @default(cuid())
+  name         String
+  slug         String   @unique
+  plan         String   @default("AGENCY")
+  apiKey       String   @unique
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  members       WorkspaceMember[]
+  senders       SenderAccount[]
+  leadLists     LeadList[]
+  leads         Lead[]
+  campaigns     Campaign[]
+  events        OutreachEvent[]
+  conversations Conversation[]
+  webhooks      WebhookEndpoint[]
+  integrations  IntegrationConfig[]
+}
+
+model WorkspaceMember {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  email       String
+  role        String    @default("ADMIN") // OWNER | ADMIN | INBOX_MANAGER | VIEWER
+  avatarColor String    @default("#4f46e5")
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, email])
+}
+
+model SenderAccount {
+  id                   String   @id @default(cuid())
+  workspaceId          String
+  name                 String
+  headline             String   @default("")
+  email                String?
+  linkedinUrl          String   @default("")
+  avatarInitials       String   @default("SA")
+  avatarColor          String   @default("#2563eb")
+  status               String   @default("ACTIVE") // ACTIVE | PAUSED | WARMING_UP | RATE_LIMITED
+  adapterType          String   @default("SANDBOX") // SANDBOX | WEBHOOK | OFFICIAL_API
+  adapterConfig        String   @default("{}")
+  proxyLabel           String?
+  timezone             String   @default("America/New_York")
+  workHoursStart       Int      @default(9)
+  workHoursEnd         Int      @default(17)
+  dailyConnectionLimit Int      @default(25)
+  dailyMessageLimit    Int      @default(50)
+  dailyInmailLimit     Int      @default(15)
+  dailyViewLimit       Int      @default(60)
+  todayConnections     Int      @default(0)
+  todayMessages        Int      @default(0)
+  todayInmails         Int      @default(0)
+  todayViews           Int      @default(0)
+  lastResetDate        String   @default("")
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  workspace     Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  campaigns     CampaignSender[]
+  enrollments   CampaignLead[]
+  events        OutreachEvent[]
+  conversations Conversation[]
+}
+
+model LeadList {
+  id          String   @id @default(cuid())
+  workspaceId String
+  name        String
+  source      String   @default("MANUAL") // MANUAL | CSV | SALES_NAV | API | CLAY
+  description String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  items     LeadListItem[]
+  campaigns Campaign[]
+}
+
+model Lead {
+  id               String   @id @default(cuid())
+  workspaceId      String
+  firstName        String
+  lastName         String
+  fullName         String
+  email            String?
+  company          String   @default("")
+  title            String   @default("")
+  location         String   @default("")
+  linkedinUrl      String   @default("")
+  customFields     String   @default("{}")
+  tags             String   @default("[]")
+  connectionStatus String   @default("NOT_CONNECTED") // NOT_CONNECTED | PENDING | CONNECTED
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  listItems     LeadListItem[]
+  enrollments   CampaignLead[]
+  events        OutreachEvent[]
+  conversations Conversation[]
+}
+
+model LeadListItem {
+  id         String   @id @default(cuid())
+  leadListId String
+  leadId     String
+  addedAt    DateTime @default(now())
+
+  leadList LeadList @relation(fields: [leadListId], references: [id], onDelete: Cascade)
+  lead     Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@unique([leadListId, leadId])
+}
+
+model Campaign {
+  id                      String   @id @default(cuid())
+  workspaceId             String
+  name                    String
+  description             String   @default("")
+  status                  String   @default("DRAFT") // DRAFT | ACTIVE | PAUSED | COMPLETED
+  leadListId              String?
+  rotationMode            String   @default("ROUND_ROBIN") // ROUND_ROBIN | LEAST_USED
+  excludeAlreadyContacted Boolean  @default(true)
+  stopOnReply             Boolean  @default(true)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  workspace     Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  leadList      LeadList?        @relation(fields: [leadListId], references: [id], onDelete: SetNull)
+  senders       CampaignSender[]
+  steps         CampaignStep[]
+  enrollments   CampaignLead[]
+  events        OutreachEvent[]
+  conversations Conversation[]
+}
+
+model CampaignSender {
+  id            String @id @default(cuid())
+  campaignId    String
+  senderId      String
+  weight        Int    @default(1)
+  assignedCount Int    @default(0)
+
+  campaign Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  sender   SenderAccount @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, senderId])
+}
+
+model CampaignStep {
+  id                    String  @id @default(cuid())
+  campaignId            String
+  orderIndex            Int
+  stepType              String  // PROFILE_VIEW | CONNECTION_REQUEST | MESSAGE | INMAIL | DELAY | CONDITION | WEBHOOK
+  title                 String
+  delayHours            Int     @default(24)
+  conditionType         String? // IF_CONNECTED | IF_REPLIED
+  bodyTemplate          String?
+  variantBTemplate      String?
+  abSplitPercent        Int     @default(50)
+  webhookUrl            String?
+  statsSent             Int     @default(0)
+  statsVariantASent     Int     @default(0)
+  statsVariantBSent     Int     @default(0)
+  statsVariantAReplies  Int     @default(0)
+  statsVariantBReplies  Int     @default(0)
+
+  campaign Campaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  events   OutreachEvent[]
+
+  @@index([campaignId, orderIndex])
+}
+
+model CampaignLead {
+  id               String    @id @default(cuid())
+  campaignId       String
+  leadId           String
+  assignedSenderId String?
+  currentStepIndex Int       @default(0)
+  status           String    @default("QUEUED") // QUEUED | IN_PROGRESS | WAITING_DELAY | REPLIED | COMPLETED | FAILED | STOPPED
+  chosenVariant    String?   // A | B
+  nextRunAt        DateTime?
+  lastActionAt     DateTime?
+  errorMessage     String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  campaign       Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  lead           Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  assignedSender SenderAccount? @relation(fields: [assignedSenderId], references: [id], onDelete: SetNull)
+
+  @@unique([campaignId, leadId])
+}
+
+model OutreachEvent {
+  id          String   @id @default(cuid())
+  workspaceId String
+  campaignId  String?
+  senderId    String?
+  leadId      String?
+  stepId      String?
+  eventType   String   // PROFILE_VIEW | CONNECTION_SENT | CONNECTION_ACCEPTED | MESSAGE_SENT | MESSAGE_REPLIED | INMAIL_SENT | INMAIL_REPLIED | LEAD_INTERESTED | WEBHOOK_SENT
+  variant     String?  // A | B
+  metadata    String   @default("{}")
+  occurredAt  DateTime @default(now())
+
+  workspace Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  campaign  Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  sender    SenderAccount? @relation(fields: [senderId], references: [id], onDelete: SetNull)
+  lead      Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  step      CampaignStep?  @relation(fields: [stepId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, occurredAt])
+  @@index([campaignId, occurredAt])
+  @@index([senderId, occurredAt])
+}
+
+model Conversation {
+  id                 String   @id @default(cuid())
+  workspaceId        String
+  senderId           String
+  leadId             String
+  campaignId         String?
+  isCampaignThread   Boolean  @default(true)
+  sentimentTag       String   @default("UNSET") // INTERESTED | NOT_INTERESTED | FOLLOW_UP | OOO | GENERIC | UNSET
+  customTags         String   @default("[]")
+  status             String   @default("OPEN") // OPEN | SNOOZED | DONE
+  unreadCount        Int      @default(0)
+  needsReply         Boolean  @default(false)
+  internalNote       String   @default("")
+  lastMessageAt      DateTime @default(now())
+  lastMessagePreview String   @default("")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  sender    SenderAccount @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  lead      Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  campaign  Campaign?     @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  messages  Message[]
+
+  @@unique([senderId, leadId])
+  @@index([workspaceId, lastMessageAt])
+}
+
+model Message {
+  id                 String   @id @default(cuid())
+  conversationId     String
+  direction          String   // OUTBOUND | INBOUND
+  channel            String   @default("LINKEDIN_DM") // LINKEDIN_DM | CONNECTION_NOTE | INMAIL
+  body               String
+  senderName         String
+  deliveredByAdapter String?
+  sentAt             DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, sentAt])
+}
+
+model WebhookEndpoint {
+  id          String   @id @default(cuid())
+  workspaceId String
+  name        String
+  url         String
+  secret      String
+  events      String   @default("[\"lead.replied\",\"lead.interested\"]")
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  workspace  Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  deliveries WebhookDelivery[]
+}
+
+model WebhookDelivery {
+  id           String   @id @default(cuid())
+  webhookId    String
+  eventType    String
+  payload      String
+  statusCode   Int?
+  responseBody String?
+  success      Boolean  @default(false)
+  deliveredAt  DateTime @default(now())
+
+  webhook WebhookEndpoint @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+}
+
+model IntegrationConfig {
+  id           String    @id @default(cuid())
+  workspaceId  String
+  provider     String    // HUBSPOT | PIPEDRIVE | SALESFORCE | INSTANTLY | SMARTLEAD | SLACK | CLAY
+  name         String
+  isEnabled    Boolean   @default(false)
+  configJson   String    @default("{}")
+  lastSyncedAt DateTime?
+  createdAt    DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, provider])
+}
